@@ -1,0 +1,89 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Приём • Журнал записи</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f8;color:#153451;font:16px Arial,sans-serif}
+header{background:#12304a;color:white}section,main{max-width:1180px;margin:auto;padding:0 32px}
+section,article,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+section{height:80px}strong{font-size:26px;margin-right:40px}strong span{color:#54e0c2}
+button,select,input{border:1px solid #cfdae2;background:white;padding:11px 13px;border-radius:8px;color:inherit;font:inherit;max-width:100%}
+button{cursor:pointer;font-weight:bold;font-size:14px}header button{background:none;border:none;color:#cfdeeb}
+header .on{background:#31516b;color:white}button:hover{border-color:teal;color:#078171}header button:hover{color:white}
+h1{font-size:32px;margin:0 auto 0 0}article{margin:36px 0 24px}.primary{background:#00796d;color:white;border:none;padding:13px 20px}.primary:hover{background:#075750;color:white}
+nav{margin-bottom:20px}nav input:first-child{flex:1;min-width:180px}
+aside,dialog{background:white;border:1px solid #dce6eb;border-radius:14px;overflow:auto}
+table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}td,th{padding:17px;border-bottom:1px solid #e3ebef}
+th{font-size:14px;color:#506678;background:#f9fbfc}td:last-child{text-align:right}small{display:block;color:#607788;margin-top:5px}
+b{color:#006e65}em{font-style:normal;color:#547087;font-size:16px}dialog{padding:26px;width:420px;color:inherit}dialog::backdrop{background:#10283d66}
+label{display:block;margin-bottom:14px;font-size:15px}label>*{display:block;width:100%;margin-top:6px}
+p{color:#a63321;line-height:1.4}p:empty{display:none}h2{margin-top:0}
+@media(max-width:700px){section{height:auto;padding:14px;gap:2px}main{padding:0 12px}strong{width:100%}article{margin:20px 0}}
+</style>
+<header><section><strong><span>●</span> Приём</strong>
+<button class="on" onclick="tab('visits')">Расписание</button>
+<button onclick="tab('clients')">Клиенты</button>
+<button onclick="tab('staff')">Специалисты</button></section></header>
+<main><article><h1></h1><button class="primary" id="add" onclick="edit()">+ Новый приём</button></article>
+<nav><input placeholder="Имя, телефон или направление" id="query" oninput="load()">
+<input type="date" id="date" onchange="load()">
+<select id="who" onchange="load()"></select>
+<select id="order" onchange="load()"><option value="time">Сначала ранние</option><option value="late">Сначала поздние</option><option value="name">По клиенту</option></select>
+<button onclick="resetFilters()">Сбросить</button></nav>
+<p id="error" role="alert"></p><aside></aside></main>
+<dialog><form><h2></h2><div></div><p id="warning" role="alert"></p>
+<button class="primary">Сохранить</button> <button type="button" onclick="modal.close()">Закрыть</button></form></dialog>
+<script>
+const $=s=>document.querySelector(s), modal=$('dialog'), form=$('form')
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const tables=['visits','clients','staff'], titles=['Расписание','Клиенты','Специалисты']
+let kind='visits', data, serial=0, current=0
+function opts(rows,id){return rows.map(r=>`<option value="${r.id}" ${r.id==id?'selected':''}>${esc(r.name)} · ${esc(r.role||r.phone)}</option>`).join('')}
+function tab(t){
+ kind=t
+ document.querySelectorAll('header button').forEach((b,i)=>b.classList.toggle('on',tables[i]==t))
+ $('nav').style.display=t=='visits'?'flex':'none'
+ $('#add').textContent=t=='visits'?'+ Новый приём':'+ Добавить'
+ resetFilters()
+}
+function resetFilters(){for(const k of ['query','date','who']) $('#'+k).value='';$('#order').value='time';load()}
+async function load(extra={}){
+ const n=++serial, filters={}
+ for(const k of ['query','date','who','order']) filters[k]=$('#'+k).value
+ $('#error').textContent=$('#warning').textContent=''
+ try{
+ if(extra.action==='book'){filters.date=extra.day;filters.who='';filters.query='';filters.order='time'}
+ const res=await fetch('/api',{method:'POST',headers:{'X-Token':'TOKEN_HERE'},body:JSON.stringify({action:'list',...filters,...extra})})
+ const out=await res.json()
+ if(n!==serial)return
+ if(out.error)throw Error(out.error)
+ data=out;modal.close()
+ for(const k of ['query','date','order']) $('#'+k).value=filters[k]
+ $('#who').innerHTML='<option value="">Все специалисты</option>'+opts(data.staff,filters.who)
+ const rows=data[kind], v=kind=='visits'
+ $('h1').innerHTML=titles[tables.indexOf(kind)]+' <em>· '+rows.length+'</em>'
+ const heads=v?['Дата','Время','Клиент','Специалист','Действия']:['Имя',kind=='staff'?'Направление':'Телефон','Действия']
+ $('aside').innerHTML='<table><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr>'+rows.map(r=>{
+ const cells=v?[r.day.split('-').reverse().join('.'),`<b>${r.begin} – ${r.end}</b>`,esc(r.person)+'<small>'+esc(r.phone)+'</small>',esc(r.expert)+'<small>'+esc(r.role)+'</small>']:[esc(r.name),esc(r.role||r.phone)]
+ return '<tr>'+cells.map(c=>'<td>'+c+'</td>').join('')+`<td><button onclick="edit(${r.id})">Изменить</button> <button onclick="removeRow(${r.id})">Удалить</button></td></tr>`
+ }).join('')+'</table>'+(rows.length?'':'<center style="padding:35px">Нет записей. Проверьте фильтры или добавьте данные.</center>')
+ }catch(e){$(modal.open?'#warning':'#error').textContent=e.message}
+}
+function removeRow(key){if(confirm('Удалить запись?'))load({action:'delete',table:kind,key})}
+function edit(key=0){
+ if(!data)return
+ current=key
+ const r=data[kind].find(x=>x.id==key)||{}, v=kind=='visits'
+ if(v&&(!data.clients.length||!data.staff.length)){$('#error').textContent='Сначала добавьте клиента и специалиста в соответствующих разделах.';return}
+ $('h2').textContent=key?'Изменить запись':v?'Новый приём':'Новая карточка'
+ $('#warning').textContent=''
+ $('div').innerHTML=v?`<label>Клиент<select name="client">${opts(data.clients,r.client)}</select></label>
+ <label>Специалист<select name="specialist">${opts(data.staff,r.specialist||$('#who').value)}</select></label>
+ <label>Дата<input required type="date" name="day" value="${r.day||$('#date').value}"></label>
+ <label>Начало · 09:00–18:00<input type="time" required name="time" step="900" value="${r.begin||'09:00'}"></label>
+ <label>Длительность<select name="duration">${[15,30,45,60,90].map(x=>'<option value="'+x+'" '+(x==(r.finish-r.start||30)?'selected':'')+'>'+x+' мин</option>').join('')}</select></label>`:
+ `<label>Имя<input required name="name" value="${esc(r.name||'')}"></label><label>${kind=='staff'?'Направление':'Телефон'}<input required name="detail" value="${esc(r.role||r.phone||'')}"></label>`
+ modal.showModal()
+}
+form.onsubmit=e=>{e.preventDefault();load({action:kind=='visits'?'book':'card',key:current,table:kind,...Object.fromEntries(new FormData(form))})}
+load()
+</script></html>
